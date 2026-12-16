@@ -11,7 +11,7 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500&family=Jost:wght@600&display=swap">
 <style>
 *{box-sizing:border-box;margin:0}
-body{min-height:100svh;display:grid;place-items:center;padding:24px;font:400 16px/1.4 Geist,system-ui,sans-serif;color:#fff;background:#0b1526 linear-gradient(170deg,#07101F 0%,#1C1D1F 45%,#2A4778 85%,#86A6D2 130%) fixed}
+body{min-height:100svh;display:grid;place-items:center;padding:24px;font:400 16px/1.4 Geist,system-ui,sans-serif;color:#fff;background:#0b1526 linear-gradient(#0b1526,#2A4778 50%,#0b1526) fixed}
 form{width:100%;max-width:360px}form[hidden]{display:none}
 svg{height:34px;fill:#fff;display:block;margin-bottom:28px}
 h1{font:600 40px/1.05 Jost,sans-serif;letter-spacing:-.025em;margin-bottom:20px}
@@ -33,17 +33,28 @@ p{min-height:24px;margin-top:14px;font-size:15px}
 <script>
 const $ = i => document.getElementById(i), VUELTAS = 1000000;
 const ir = new URLSearchParams(location.search).get('ir') || '';
-const entra = () => location.replace('a/' + ir.split('/').map(encodeURIComponent).join('/') + location.hash);
-const db = () => new Promise((ok, no) => { const r = indexedDB.open('leadwise-indice', 1); r.onupgradeneeded = () => r.result.createObjectStore('k'); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error) });
-const lee = async () => { const d = await db(); return new Promise((ok, no) => { const r = d.transaction('k').objectStore('k').get('llave'); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error) }) };
-const guarda = async k => { const d = await db(); return new Promise((ok, no) => { const t = d.transaction('k', 'readwrite'); t.objectStore('k').put(k, 'llave'); t.oncomplete = ok; t.onerror = () => no(t.error) }) };
+const CAJA = 'leadwise-llave', RUTA = new URL('llave', location.href).href, pausa = ms => new Promise(r => setTimeout(r, ms));
+// La llave vive en Cache Storage y no en IndexedDB: con IndexedDB el iPhone rebotaba sin fin entre la entrada y el índice (causa exacta sin confirmar).
+const importa = b => crypto.subtle.importKey('raw', b, 'AES-GCM', false, ['decrypt']);
+const lee = async () => { const r = await (await caches.open(CAJA)).match(RUTA); return r ? r.arrayBuffer() : null };
+const guarda = async b => (await caches.open(CAJA)).put(RUTA, new Response(b));
+const registro = 'serviceWorker' in navigator ? navigator.serviceWorker.register('sw.js?v=2', { updateViaCache: 'none' }) : null; if (registro) registro.catch(() => {});
+const pregunta = sw => new Promise(ok => { const c = new MessageChannel(); c.port1.onmessage = e => ok(e.data); sw.postMessage('listo', [c.port2]); setTimeout(() => ok(''), 2500) });
+const confirma = async () => { const g = await registro; let r = ''; for (let n = 0; n < 12 && r !== 'ok'; n++) { if (g.active) r = await pregunta(g.active); if (r !== 'ok') await pausa(500) } if (r !== 'ok') throw Error('sw-' + (r || 'mudo')) };
+// Freno: si en 20 segundos ya regresó dos veces del índice, se queda aquí y dice por qué.
+const motivo = new URLSearchParams(location.search).get('e') || '';
+const idas = () => { try { return JSON.parse(sessionStorage.idas || '[]').filter(t => Date.now() - t < 20000) } catch { return [] } };
+const entra = async () => { await confirma(); try { sessionStorage.idas = JSON.stringify([...idas(), Date.now()]) } catch {} location.replace('a/' + ir.split('/').map(encodeURIComponent).join('/') + location.hash) };
 const lista = () => fetch('d/lista', { cache: 'no-cache' }).then(r => { if (!r.ok) throw Error('red'); return r.arrayBuffer() });
 const abre = (k, b) => crypto.subtle.decrypt({ name: 'AES-GCM', iv: b.slice(0, 12), additionalData: new TextEncoder().encode('lista') }, k, b.slice(12));
 (async () => {
-  if (!('serviceWorker' in navigator)) { $('f').hidden = false; $('b').disabled = true; $('m').textContent = 'Este navegador no puede abrirlo. Usa Safari o Chrome sin modo privado.'; return }
-  navigator.serviceWorker.register('sw.js').catch(() => {});
-  try { const k = await lee(); if (k) { let b; try { b = await lista() } catch { b = null } if (b) await abre(k, b); await navigator.serviceWorker.ready; return entra() } } catch {}
-  $('f').hidden = false; $('c').focus();
+  const muestra = t => { $('f').hidden = false; $('m').textContent = t || '' };
+  if (!registro) { $('b').disabled = true; return muestra('Este navegador no puede abrirlo. Usa Safari o Chrome sin modo privado.') }
+  if (motivo && idas().length >= 2) return muestra('No se pudo abrir el índice (' + motivo.replace(/[^a-z-]/g, '') + ').');
+  try { indexedDB.deleteDatabase('leadwise-indice') } catch {}
+  let b; try { b = await lee() } catch {} if (!b) return muestra();
+  try { let l = null; try { l = await lista() } catch {} if (l) await abre(await importa(b), l); await entra() }
+  catch (x) { muestra(x.name === 'OperationError' ? '' : 'No se pudo abrir el índice (' + x.message + ').') }
 })();
 $('f').onsubmit = async e => {
   e.preventDefault(); $('b').disabled = true; $('b').textContent = 'Abriendo'; $('m').textContent = '';
@@ -51,9 +62,9 @@ $('f').onsubmit = async e => {
     const t = new TextEncoder(), clave = $('c').value.toLowerCase().replace(/[^a-z0-9]/g, '');
     const [sal, b] = await Promise.all([fetch('d/sal').then(r => r.arrayBuffer()), lista()]);
     const m = await crypto.subtle.importKey('raw', t.encode(clave), 'PBKDF2', false, ['deriveKey']);
-    const k = await crypto.subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt: sal, iterations: VUELTAS }, m, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
-    await abre(k, b); await guarda(k); await navigator.serviceWorker.ready; entra();
-  } catch (x) { $('m').textContent = x.name === 'OperationError' ? 'Contraseña incorrecta.' : 'No se pudo abrir. Revisa tu conexión.'; $('b').disabled = false; $('b').textContent = 'Entrar'; $('c').select() }
+    const k = await crypto.subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt: sal, iterations: VUELTAS }, m, { name: 'AES-GCM', length: 256 }, true, ['decrypt']);
+    await abre(k, b); await guarda(await crypto.subtle.exportKey('raw', k)); try { sessionStorage.removeItem('idas') } catch {} await entra();
+  } catch (x) { $('m').textContent = x.name === 'OperationError' ? 'Contraseña incorrecta.' : /^sw-/.test(x.message) ? 'No se pudo abrir el índice (' + x.message + ').' : 'No se pudo abrir. Revisa tu conexión.'; $('b').disabled = false; $('b').textContent = 'Entrar'; $('c').select() }
 };
 </script>
 </body>

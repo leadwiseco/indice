@@ -4,5 +4,5 @@
 // Sin la llave o sin el service worker, cualquier ruta regresa a la entrada y conserva a dónde iba.
 const i = location.pathname.indexOf('/a/'), base = i < 0 ? '/indice/' : location.pathname.slice(0, i + 1);
 let ir = ''; try { ir = i < 0 ? '' : decodeURIComponent(location.pathname.slice(i + 3)) } catch {}
-location.replace(base + (ir ? '?ir=' + encodeURIComponent(ir) : '') + location.hash);
+location.replace(base + '?e=red' + (ir ? '&ir=' + encodeURIComponent(ir) : '') + location.hash);
 </script>

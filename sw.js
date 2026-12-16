@@ -3,8 +3,9 @@ const BASE = new URL('./', self.location).pathname, A = BASE + 'a/', CAJA = 'lea
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
 
-const llave = () => new Promise((ok, no) => { const r = indexedDB.open('leadwise-indice', 1); r.onupgradeneeded = () => r.result.createObjectStore('k'); r.onerror = () => no(r.error);
-  r.onsuccess = () => { const q = r.result.transaction('k').objectStore('k').get('llave'); q.onsuccess = () => { r.result.close(); ok(q.result) }; q.onerror = () => no(q.error) } });
+const llave = async () => { const r = await (await caches.open('leadwise-llave')).match(new URL(BASE + 'llave', self.location).href); return r ? crypto.subtle.importKey('raw', await r.arrayBuffer(), 'AES-GCM', false, ['decrypt']) : null };
+// La entrada pregunta antes de mandar al índice: "ok" = aquí sí se puede leer la llave y abrir la lista.
+self.addEventListener('message', e => { if (e.data === 'listo') e.waitUntil((async () => { let r; try { const k = await llave(); r = k ? (await traeLista(k), 'ok') : 'sin-llave' } catch (x) { r = x.name === 'OperationError' ? 'clave' : 'lista' } e.ports[0].postMessage(r) })()) });
 const abre = (k, b, n) => crypto.subtle.decrypt({ name: 'AES-GCM', iv: b.slice(0, 12), additionalData: new TextEncoder().encode(n) }, k, b.slice(12));
 
 let lista = null, cuando = 0, pide = null;
@@ -38,8 +39,8 @@ self.addEventListener('fetch', e => {
   if (u.origin !== location.origin || !u.pathname.startsWith(A) || e.request.method !== 'GET') return;
   e.respondWith((async () => {
     const pagina = e.request.mode === 'navigate'; let ruta = ''; try { ruta = decodeURIComponent(u.pathname.slice(A.length)).normalize('NFC') } catch {}
-    const entrada = () => Response.redirect(BASE + (ruta ? '?ir=' + encodeURIComponent(ruta) : ''), 302);
-    const k = await llave().catch(() => null); if (!k) return pagina ? entrada() : new Response('', { status: 403 });
+    const entrada = m => Response.redirect(new URL(BASE + '?e=' + m + (ruta ? '&ir=' + encodeURIComponent(ruta) : ''), self.location).href, 302);
+    const k = await llave().catch(() => null); if (!k) return pagina ? entrada('llave') : new Response('', { status: 403 });
     try {
       const x = (await traeLista(k))[ruta];
       if (!x) return pagina ? aviso('Este archivo solo está en la Mac.', 404) : new Response('', { status: 404 });
@@ -52,7 +53,7 @@ self.addEventListener('fetch', e => {
       }
       return new Response(b, { headers: h });
     } catch (x) {
-      if (x && x.name === 'OperationError') return pagina ? entrada() : new Response('', { status: 403 }); // cambió la contraseña
+      if (x && x.name === 'OperationError') return pagina ? entrada('clave') : new Response('', { status: 403 }); // cambió la contraseña
       return pagina ? aviso('No hay conexión.', 503) : new Response('', { status: 503 });
     }
   })());
