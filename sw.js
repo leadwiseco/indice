@@ -5,7 +5,7 @@ self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
 
 const llave = async () => { const r = await (await caches.open('leadwise-llave')).match(new URL(BASE + 'llave', self.location).href); return r ? crypto.subtle.importKey('raw', await r.arrayBuffer(), 'AES-GCM', false, ['decrypt']) : null };
 // La entrada pregunta antes de mandar al índice: "ok" = aquí sí se puede leer la llave y abrir la lista.
-self.addEventListener('message', e => { if (e.data === 'listo') e.waitUntil((async () => { let r; try { const k = await llave(); r = k ? (await traeLista(k), 'ok') : 'sin-llave' } catch (x) { r = x.name === 'OperationError' ? 'clave' : 'lista' } e.ports[0].postMessage(r) })()) });
+self.addEventListener('message', e => { if (e.data === 'listo') e.waitUntil((async () => { await self.clients.claim(); let r; try { const k = await llave(); r = k ? (await traeLista(k), 'ok') : 'sin-llave' } catch (x) { r = x.name === 'OperationError' ? 'clave' : 'lista' } e.ports[0].postMessage(r) })()) });
 const abre = (k, b, n) => crypto.subtle.decrypt({ name: 'AES-GCM', iv: b.slice(0, 12), additionalData: new TextEncoder().encode(n) }, k, b.slice(12));
 
 let lista = null, cuando = 0, pide = null;
@@ -36,6 +36,8 @@ const aviso = (t, s) => new Response(`<!doctype html><meta charset="utf-8"><meta
 
 self.addEventListener('fetch', e => {
   const u = new URL(e.request.url);
+  // La página de entrada siempre fresca: una copia vieja guardada en el teléfono rebotaba con este archivo.
+  if (u.origin === location.origin && e.request.mode === 'navigate' && (u.pathname === BASE || u.pathname === BASE + 'index.html')) return e.respondWith(fetch(u.href, { cache: 'reload' }).catch(() => fetch(u.href)).catch(() => aviso('No hay conexión.', 503)));
   if (u.origin !== location.origin || !u.pathname.startsWith(A) || e.request.method !== 'GET') return;
   e.respondWith((async () => {
     const pagina = e.request.mode === 'navigate'; let ruta = ''; try { ruta = decodeURIComponent(u.pathname.slice(A.length)).normalize('NFC') } catch {}

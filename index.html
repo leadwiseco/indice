@@ -22,6 +22,7 @@ p{min-height:24px;margin-top:14px;font-size:15px}
 </style>
 </head>
 <body>
+<p id="e" hidden>Abriendo el índice</p>
 <form id="f" hidden>
   <svg viewBox="0 0 151.69 65.64" role="img" aria-label="LeadWise"><polygon points="41.89 65.64 23.89 65.64 0 0 18 0 41.89 65.64"/><polygon points="151.69 0 127.8 65.64 107.57 65.64 93.64 27.36 79.71 65.64 59.89 65.64 36 0 54 0 69.8 43.41 84.64 2.63 85.6 0 101.68 0 102.64 2.63 117.69 43.97 133.69 0 151.69 0"/></svg>
   <h1>Índice</h1>
@@ -31,41 +32,48 @@ p{min-height:24px;margin-top:14px;font-size:15px}
   <p id="m" role="alert"></p>
 </form>
 <script>
-const $ = i => document.getElementById(i), VUELTAS = 1000000;
-const ir = new URLSearchParams(location.search).get('ir') || '';
-const CAJA = 'leadwise-llave', RUTA = new URL('llave', location.href).href, pausa = ms => new Promise(r => setTimeout(r, ms));
-// La llave vive en Cache Storage y no en IndexedDB: con IndexedDB el iPhone rebotaba sin fin entre la entrada y el índice (causa exacta sin confirmar).
+// Todo dentro de una función: el índice se escribe sobre esta misma página y no deben chocar los nombres.
+(() => {
+const VERSION = '3', VUELTAS = 1000000, $ = i => document.getElementById(i), q = new URLSearchParams(location.search), pausa = ms => new Promise(r => setTimeout(r, ms));
+let ir = q.get('ir') || ''; const motivo = (q.get('e') || '').replace(/[^a-z-]/g, '');
+const BASE = location.pathname.replace(/[^/]*$/, ''), CAJA = 'leadwise-llave', RUTA = location.origin + BASE + 'llave';
 const importa = b => crypto.subtle.importKey('raw', b, 'AES-GCM', false, ['decrypt']);
 const lee = async () => { const r = await (await caches.open(CAJA)).match(RUTA); return r ? r.arrayBuffer() : null };
 const guarda = async b => (await caches.open(CAJA)).put(RUTA, new Response(b));
-const registro = 'serviceWorker' in navigator ? navigator.serviceWorker.register('sw.js?v=2', { updateViaCache: 'none' }) : null; if (registro) registro.catch(() => {});
-const pregunta = sw => new Promise(ok => { const c = new MessageChannel(); c.port1.onmessage = e => ok(e.data); sw.postMessage('listo', [c.port2]); setTimeout(() => ok(''), 2500) });
-const confirma = async () => { const g = await registro; let r = ''; for (let n = 0; n < 12 && r !== 'ok'; n++) { if (g.active) r = await pregunta(g.active); if (r !== 'ok') await pausa(500) } if (r !== 'ok') throw Error('sw-' + (r || 'mudo')) };
-// Freno: si en 20 segundos ya regresó dos veces del índice, se queda aquí y dice por qué.
-const motivo = new URLSearchParams(location.search).get('e') || '';
-const idas = () => { try { return JSON.parse(sessionStorage.idas || '[]').filter(t => Date.now() - t < 20000) } catch { return [] } };
-const entra = async () => { await confirma(); try { sessionStorage.idas = JSON.stringify([...idas(), Date.now()]) } catch {} location.replace('a/' + ir.split('/').map(encodeURIComponent).join('/') + location.hash) };
-const lista = () => fetch('d/lista', { cache: 'no-cache' }).then(r => { if (!r.ok) throw Error('red'); return r.arrayBuffer() });
-const abre = (k, b) => crypto.subtle.decrypt({ name: 'AES-GCM', iv: b.slice(0, 12), additionalData: new TextEncoder().encode('lista') }, k, b.slice(12));
+const trae = (n, o) => fetch(BASE + 'd/' + n, o).then(r => { if (!r.ok) throw Error('red'); return r.arrayBuffer() });
+const abre = (k, b, n) => crypto.subtle.decrypt({ name: 'AES-GCM', iv: b.slice(0, 12), additionalData: new TextEncoder().encode(n) }, k, b.slice(12));
+const texto = b => new TextDecoder().decode(b);
+const dice = t => { $('f').hidden = false; $('m').textContent = t || '' };
+const registro = 'serviceWorker' in navigator ? navigator.serviceWorker.register('sw.js?v=' + VERSION, { updateViaCache: 'none' }) : null; if (registro) registro.catch(() => {});
+const pregunta = sw => new Promise(ok => { const c = new MessageChannel(); c.port1.onmessage = e => ok(e.data); sw.postMessage('listo', [c.port2]); setTimeout(() => ok(''), 1500) });
+// El service worker descifra imágenes y archivos. Se le espera unos segundos; si no responde, el índice abre igual.
+const descifrador = async () => { try { const g = await registro; for (let n = 0; n < 8; n++) { if (g.active && navigator.serviceWorker.controller && await pregunta(g.active) === 'ok') return true; if (g.active) await pregunta(g.active); await pausa(300) } } catch {} return false };
+
+// El índice se abre aquí mismo, sin navegar: así no hay forma de rebotar entre dos páginas.
+const entra = async k => {
+  const lista = JSON.parse(texto(await abre(k, await trae('lista', { cache: 'no-store' }), 'lista'))), n = lista[''][0];
+  const html = texto(await abre(k, await trae(n), n)), listo = await descifrador();
+  if (ir && listo && !motivo) return location.replace(BASE + 'a/' + ir.split('/').map(encodeURIComponent).join('/') + location.hash);
+  history.replaceState(null, '', BASE + 'a/' + location.hash);
+  document.open(); document.write(html); document.close();
+};
+const falla = x => x.name === 'OperationError' ? 'Contraseña incorrecta.' : x.message === 'red' || x.name === 'TypeError' ? 'No se pudo abrir. Revisa tu conexión.' : 'No se pudo abrir (' + x.name + ', v' + VERSION + ').';
 (async () => {
-  const muestra = t => { $('f').hidden = false; $('m').textContent = t || '' };
-  if (!registro) { $('b').disabled = true; return muestra('Este navegador no puede abrirlo. Usa Safari o Chrome sin modo privado.') }
-  if (motivo && idas().length >= 2) return muestra('No se pudo abrir el índice (' + motivo.replace(/[^a-z-]/g, '') + ').');
-  try { indexedDB.deleteDatabase('leadwise-indice') } catch {}
-  let b; try { b = await lee() } catch {} if (!b) return muestra();
-  try { let l = null; try { l = await lista() } catch {} if (l) await abre(await importa(b), l); await entra() }
-  catch (x) { muestra(x.name === 'OperationError' ? '' : 'No se pudo abrir el índice (' + x.message + ').') }
+  if (!window.caches || !window.crypto || !crypto.subtle) { $('b').disabled = true; return dice('Este navegador no puede abrirlo. Usa Safari o Chrome sin modo privado.') }
+  let b; try { b = await lee() } catch {} if (!b) return dice();
+  $('e').hidden = false;
+  try { await entra(await importa(b)) } catch (x) { $('e').hidden = true; dice(x.name === 'OperationError' ? '' : falla(x)) }
 })();
 $('f').onsubmit = async e => {
   e.preventDefault(); $('b').disabled = true; $('b').textContent = 'Abriendo'; $('m').textContent = '';
   try {
-    const t = new TextEncoder(), clave = $('c').value.toLowerCase().replace(/[^a-z0-9]/g, '');
-    const [sal, b] = await Promise.all([fetch('d/sal').then(r => r.arrayBuffer()), lista()]);
-    const m = await crypto.subtle.importKey('raw', t.encode(clave), 'PBKDF2', false, ['deriveKey']);
-    const k = await crypto.subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt: sal, iterations: VUELTAS }, m, { name: 'AES-GCM', length: 256 }, true, ['decrypt']);
-    await abre(k, b); await guarda(await crypto.subtle.exportKey('raw', k)); try { sessionStorage.removeItem('idas') } catch {} await entra();
-  } catch (x) { $('m').textContent = x.name === 'OperationError' ? 'Contraseña incorrecta.' : /^sw-/.test(x.message) ? 'No se pudo abrir el índice (' + x.message + ').' : 'No se pudo abrir. Revisa tu conexión.'; $('b').disabled = false; $('b').textContent = 'Entrar'; $('c').select() }
+    const clave = $('c').value.toLowerCase().replace(/[^a-z0-9]/g, ''), sal = await trae('sal');
+    const m = await crypto.subtle.importKey('raw', new TextEncoder().encode(clave), 'PBKDF2', false, ['deriveBits']);
+    const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: sal, iterations: VUELTAS }, m, 256), k = await importa(bits);
+    await abre(k, await trae('lista', { cache: 'no-store' }), 'lista'); await guarda(bits); await entra(k);
+  } catch (x) { $('m').textContent = falla(x); $('b').disabled = false; $('b').textContent = 'Entrar'; $('c').select() }
 };
+})();
 </script>
 </body>
 </html>
