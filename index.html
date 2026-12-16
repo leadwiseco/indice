@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<title>LeadWise</title>
+<link rel="icon" href="favicon.svg">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500&family=Jost:wght@600&display=swap">
+<style>
+*{box-sizing:border-box;margin:0}
+body{min-height:100svh;display:grid;place-items:center;padding:24px;font:400 16px/1.4 Geist,system-ui,sans-serif;color:#fff;background:#0b1526 linear-gradient(170deg,#07101F 0%,#1C1D1F 45%,#2A4778 85%,#86A6D2 130%) fixed}
+form{width:100%;max-width:360px}form[hidden]{display:none}
+svg{height:34px;fill:#fff;display:block;margin-bottom:28px}
+h1{font:600 40px/1.05 Jost,sans-serif;letter-spacing:-.025em;margin-bottom:20px}
+input,button{width:100%;height:52px;border-radius:99px;border:0;font:inherit;font-size:16px;padding:0 20px}
+input{background:#fff;color:#000;outline:0}input:focus-visible{box-shadow:0 0 0 3px #9BBBE0}
+button{margin-top:10px;background:#000;color:#fff;font-weight:500;cursor:pointer}button:disabled{opacity:.6}button:focus-visible{outline:2px solid #fff;outline-offset:3px}
+p{min-height:24px;margin-top:14px;font-size:15px}
+</style>
+</head>
+<body>
+<form id="f" hidden>
+  <svg viewBox="0 0 151.69 65.64" role="img" aria-label="LeadWise"><polygon points="41.89 65.64 23.89 65.64 0 0 18 0 41.89 65.64"/><polygon points="151.69 0 127.8 65.64 107.57 65.64 93.64 27.36 79.71 65.64 59.89 65.64 36 0 54 0 69.8 43.41 84.64 2.63 85.6 0 101.68 0 102.64 2.63 117.69 43.97 133.69 0 151.69 0"/></svg>
+  <h1>Índice</h1>
+  <input type="text" name="username" autocomplete="username" value="LeadWise" hidden>
+  <input id="c" type="password" autocomplete="current-password" autocapitalize="off" spellcheck="false" placeholder="Contraseña" aria-label="Contraseña" required>
+  <button id="b">Entrar</button>
+  <p id="m" role="alert"></p>
+</form>
+<script>
+const $ = i => document.getElementById(i), VUELTAS = 1000000;
+const ir = new URLSearchParams(location.search).get('ir') || '';
+const entra = () => location.replace('a/' + ir.split('/').map(encodeURIComponent).join('/') + location.hash);
+const db = () => new Promise((ok, no) => { const r = indexedDB.open('leadwise-indice', 1); r.onupgradeneeded = () => r.result.createObjectStore('k'); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error) });
+const lee = async () => { const d = await db(); return new Promise((ok, no) => { const r = d.transaction('k').objectStore('k').get('llave'); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error) }) };
+const guarda = async k => { const d = await db(); return new Promise((ok, no) => { const t = d.transaction('k', 'readwrite'); t.objectStore('k').put(k, 'llave'); t.oncomplete = ok; t.onerror = () => no(t.error) }) };
+const lista = () => fetch('d/lista', { cache: 'no-cache' }).then(r => { if (!r.ok) throw Error('red'); return r.arrayBuffer() });
+const abre = (k, b) => crypto.subtle.decrypt({ name: 'AES-GCM', iv: b.slice(0, 12), additionalData: new TextEncoder().encode('lista') }, k, b.slice(12));
+(async () => {
+  if (!('serviceWorker' in navigator)) { $('f').hidden = false; $('b').disabled = true; $('m').textContent = 'Este navegador no puede abrirlo. Usa Safari o Chrome sin modo privado.'; return }
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+  try { const k = await lee(); if (k) { let b; try { b = await lista() } catch { b = null } if (b) await abre(k, b); await navigator.serviceWorker.ready; return entra() } } catch {}
+  $('f').hidden = false; $('c').focus();
+})();
+$('f').onsubmit = async e => {
+  e.preventDefault(); $('b').disabled = true; $('b').textContent = 'Abriendo'; $('m').textContent = '';
+  try {
+    const t = new TextEncoder(), clave = $('c').value.toLowerCase().replace(/[^a-z0-9]/g, '');
+    const [sal, b] = await Promise.all([fetch('d/sal').then(r => r.arrayBuffer()), lista()]);
+    const m = await crypto.subtle.importKey('raw', t.encode(clave), 'PBKDF2', false, ['deriveKey']);
+    const k = await crypto.subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt: sal, iterations: VUELTAS }, m, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+    await abre(k, b); await guarda(k); await navigator.serviceWorker.ready; entra();
+  } catch (x) { $('m').textContent = x.name === 'OperationError' ? 'Contraseña incorrecta.' : 'No se pudo abrir. Revisa tu conexión.'; $('b').disabled = false; $('b').textContent = 'Entrar'; $('c').select() }
+};
+</script>
+</body>
+</html>
