@@ -34,7 +34,7 @@ p{min-height:24px;margin-top:14px;font-size:15px}
 <script>
 // Todo dentro de una función: el índice se escribe sobre esta misma página y no deben chocar los nombres.
 (() => {
-const VERSION = '3', VUELTAS = 1000000, $ = i => document.getElementById(i), q = new URLSearchParams(location.search), pausa = ms => new Promise(r => setTimeout(r, ms));
+const VERSION = '4', VUELTAS = 1000000, $ = i => document.getElementById(i), q = new URLSearchParams(location.search), pausa = ms => new Promise(r => setTimeout(r, ms));
 let ir = q.get('ir') || ''; const motivo = (q.get('e') || '').replace(/[^a-z-]/g, '');
 const BASE = location.pathname.replace(/[^/]*$/, ''), CAJA = 'leadwise-llave', RUTA = location.origin + BASE + 'llave';
 const importa = b => crypto.subtle.importKey('raw', b, 'AES-GCM', false, ['decrypt']);
@@ -53,9 +53,21 @@ const descifrador = async () => { try { const g = await registro; for (let n = 0
 const entra = async k => {
   const lista = JSON.parse(texto(await abre(k, await trae('lista', { cache: 'no-store' }), 'lista'))), n = lista[''][0];
   const html = texto(await abre(k, await trae(n), n)), listo = await descifrador();
+  if (listo) sessionStorage.removeItem('lw-recarga');
+  // Safari a veces no deja que el service worker controle la página: una recarga normal (una sola vez) lo arregla.
+  else if (registro && !sessionStorage.getItem('lw-recarga')) { sessionStorage.setItem('lw-recarga', '1'); return location.reload() }
   if (ir && listo && !motivo) return location.replace(BASE + 'a/' + ir.split('/').map(encodeURIComponent).join('/') + location.hash);
   history.replaceState(null, '', BASE + 'a/' + location.hash);
   document.open(); document.write(html); document.close();
+  if (!listo) sinAyudante(k, lista);
+};
+// Plan B sin service worker: la página misma descifra las imágenes del índice.
+const sinAyudante = (k, lista) => {
+  const A = BASE + 'a/', hechas = new Map();
+  const blob = r => { if (!hechas.has(r)) hechas.set(r, (async () => { const x = lista[r]; if (!x) throw 0; return URL.createObjectURL(new Blob([await abre(k, await trae(x[0]), x[0])], { type: x[1] })) })()); return hechas.get(r) };
+  const arregla = img => { const s = img.getAttribute('src'); if (!s || /^(blob|data):/.test(s)) return; let u, r; try { u = new URL(s, location.href); r = decodeURIComponent(u.pathname.slice(A.length)).normalize('NFC') } catch { return } if (u.origin !== location.origin || !u.pathname.startsWith(A)) return; img.removeAttribute('src'); blob(r).then(b => { img.src = b }, () => img.dispatchEvent(new Event('error'))) };
+  document.querySelectorAll('img').forEach(arregla);
+  new MutationObserver(ms => ms.forEach(m => m.type === 'attributes' ? m.target.tagName === 'IMG' && arregla(m.target) : m.addedNodes.forEach(n => n.nodeType === 1 && (n.tagName === 'IMG' ? arregla(n) : n.querySelectorAll('img').forEach(arregla))))).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['src'] });
 };
 const falla = x => x.name === 'OperationError' ? 'Contraseña incorrecta.' : x.message === 'red' || x.name === 'TypeError' ? 'No se pudo abrir. Revisa tu conexión.' : 'No se pudo abrir (' + x.name + ', v' + VERSION + ').';
 (async () => {
