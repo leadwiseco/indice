@@ -34,7 +34,7 @@ p{min-height:24px;margin-top:14px;font-size:15px}
 <script>
 // Todo dentro de una función: el índice se escribe sobre esta misma página y no deben chocar los nombres.
 (() => {
-const VERSION = '4', VUELTAS = 1000000, $ = i => document.getElementById(i), q = new URLSearchParams(location.search), pausa = ms => new Promise(r => setTimeout(r, ms));
+const VERSION = '5', VUELTAS = 1000000, $ = i => document.getElementById(i), q = new URLSearchParams(location.search), pausa = ms => new Promise(r => setTimeout(r, ms));
 let ir = q.get('ir') || ''; const motivo = (q.get('e') || '').replace(/[^a-z-]/g, '');
 const BASE = location.pathname.replace(/[^/]*$/, ''), CAJA = 'leadwise-llave', RUTA = location.origin + BASE + 'llave';
 const importa = b => crypto.subtle.importKey('raw', b, 'AES-GCM', false, ['decrypt']);
@@ -47,7 +47,8 @@ const dice = t => { $('f').hidden = false; $('m').textContent = t || '' };
 const registro = 'serviceWorker' in navigator ? navigator.serviceWorker.register('sw.js?v=' + VERSION, { updateViaCache: 'none' }) : null; if (registro) registro.catch(() => {});
 const pregunta = sw => new Promise(ok => { const c = new MessageChannel(); c.port1.onmessage = e => ok(e.data); sw.postMessage('listo', [c.port2]); setTimeout(() => ok(''), 1500) });
 // El service worker descifra imágenes y archivos. Se le espera unos segundos; si no responde, el índice abre igual.
-const descifrador = async () => { try { const g = await registro; for (let n = 0; n < 8; n++) { if (g.active && navigator.serviceWorker.controller && await pregunta(g.active) === 'ok') return true; if (g.active) await pregunta(g.active); await pausa(300) } } catch {} return false };
+let diag = 'sin-sw';
+const descifrador = async () => { try { const g = await registro; for (let n = 0; n < 8; n++) { const r = g.active ? await pregunta(g.active) : ''; diag = 'r:' + (g.installing ? 'i' : '') + (g.waiting ? 'w' : '') + (g.active ? g.active.state : '-') + ' c:' + (navigator.serviceWorker.controller ? 1 : 0) + ' m:' + (r || '-'); if (g.active && navigator.serviceWorker.controller && r === 'ok') return true; await pausa(300) } } catch (x) { diag = 'reg:' + x.name + ' ' + String(x.message).slice(0, 80) } return false };
 
 // El índice se abre aquí mismo, sin navegar: así no hay forma de rebotar entre dos páginas.
 const entra = async k => {
@@ -59,7 +60,7 @@ const entra = async k => {
   if (ir && listo && !motivo) return location.replace(BASE + 'a/' + ir.split('/').map(encodeURIComponent).join('/') + location.hash);
   history.replaceState(null, '', BASE + 'a/' + location.hash);
   document.open(); document.write(html); document.close();
-  if (!listo) sinAyudante(k, lista);
+  if (!listo) { sinAyudante(k, lista); const d = document.createElement('div'); d.textContent = 'v' + VERSION + ' · ' + diag; d.style.cssText = 'position:fixed;left:8px;bottom:8px;z-index:99999;font:12px/1.3 ui-monospace,monospace;background:#000;color:#9BBBE0;padding:4px 8px;border-radius:6px;opacity:.85'; document.body.appendChild(d) }
 };
 // Plan B sin service worker: la página misma descifra las imágenes del índice.
 const sinAyudante = (k, lista) => {
